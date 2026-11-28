@@ -59,7 +59,7 @@ SYSTEM_PROMPT = """Ты — учитель для сверхкомпактной
 def generate_batch(client: genai.Client, domain_id: str, domain_desc: str) -> list[str]:
     prompt = f"Сгенерируй 5 примеров для домена [{domain_id}]: {domain_desc}"
     resp = client.models.generate_content(
-        model="gemma-4-27b-it",
+        model="gemma-4-31b-it",
         contents=prompt,
         config={"system_instruction": SYSTEM_PROMPT, "temperature": 0.85}
     )
