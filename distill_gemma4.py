@@ -1,0 +1,124 @@
+import os
+import json
+import random
+import time
+from google import genai
+from huggingface_hub import HfApi
+
+EXPERT_DOMAINS = [
+    ("01_programmer", "Общий программист: алгоритмы, структуры данных, ООП, паттерны."),
+    ("02_sysprog", "Системный программист: C, C++, Rust, память, указатели, SIMD, многопоточность."),
+    ("03_web_script", "Скриптовый разработчик: Python, JS, HTML, парсинг, API, JSON."),
+    ("04_sysadmin", "Сисадмин Linux/DevOps: bash, systemd, Docker, процессы, права, сервера."),
+    ("05_db_net", "Инженер БД и сетей: SQL, индексы, TCP/IP, DNS, HTTP, SSH, порты."),
+    ("06_infosec", "Специалист по ИБ: шифрование, хеши, права доступа, защита."),
+    ("07_debugger", "Отладчик и архитектор: разбор стектрейсов, поиск багов, рефакторинг."),
+    ("08_os_addons", "Оператор ОС и аддонов: чтение файлов, вызов плагинов и утилит."),
+    ("09_electronics", "Общий электронщик: схемотехника, ОУ, транзисторы, питание, осциллограф."),
+    ("10_embedded", "Инженер МК: STM32, ESP32, Arduino, I2C, SPI, UART, прошивки."),
+    ("11_radio", "Радиотехник: антенны, радиочастоты, модуляция, DSP."),
+    ("12_mechanics", "Инженер-механик: узлы, механизмы, материалы, чертежи, ремонт."),
+    ("13_electrical", "Электрик и энергетик: силовые цепи 220/380В, АКБ, расчет сечений."),
+    ("14_math", "Математик: алгебра, матан, диффуры, линейная алгебра, статистика."),
+    ("15_physics", "Физик: механика, электродинамика, термодинамика, газы, моли, константы."),
+    ("16_chemistry", "Химик: неорганика, органика, стехиометрия, молярные расчеты, реакции."),
+    ("17_biochem", "Биохимик: метаболизм, белки, ДНК/РНК, ферменты."),
+    ("18_medicine", "Общий медик: анатомия, первая помощь, симптоматика (с проверкой через поиск)."),
+    ("19_biology", "Биолог и агроном: растения, почвы, микробиология, экология."),
+    ("20_earth_space", "Геолог, географ и астроном: климат, минералы, космос."),
+    ("21_philology", "Филолог и редактор: грамматика, пунктуация, стилистика, деловой текст."),
+    ("22_translator", "Переводчик: перевод RU/EN, техническая терминология."),
+    ("23_history", "Историк: хронология, события, культура."),
+    ("24_finance", "Экономист: бюджет, проценты, налоги, микроэкономика."),
+    ("25_law", "Юрист: базовое право, договоры, права потребителей (с проверкой в сети)."),
+    ("26_psychology", "Психолог и коммуникатор: переговоры, тайм-менеджмент, обучение."),
+    ("27_logic", "Аналитик и логик: структурирование задач, сравнение вариантов."),
+    ("28_cooking", "Кулинар: рецепты, пропорции, совместимость продуктов."),
+    ("29_diy", "Мастер-самоделкин: бытовой ремонт, сантехника, инструменты."),
+    ("30_auto", "Автомеханик: ДВС, электрика авто, диагностика неисправностей."),
+    ("31_web_synth", "Веб-аналитик: синтез точного ответа из результатов поиска в интернете.")
+]
+
+SYSTEM_PROMPT = """Ты — учитель для сверхкомпактной нейросети `pointer` (MoE 1+31 экспертов на C++).
+Сгенерируй 5 разнообразных диалогов в формате JSONL (строго по одному валидному JSON-объекту на строку, без markdown-блоков ```json).
+Формат каждой строки:
+{"domain": "id_домена", "text": "<bos><user>запрос<assistant>ответ<eos>"}
+
+Правила:
+1. Ответы должны быть максимально точными, плотными по смыслу, без воды и лишних вступлений.
+2. Запросы пользователей пиши живым языком (разговорным, кратким, иногда с опечатками или сленгом).
+3. В 30% примеров (особенно когда нужны свежие данные, цены, медицинские дозировки, редкие даташиты или актуальные законы) модель НЕ должна отвечать из головы, а должна вызвать инструмент поиска или аддон по шаблону:
+<bos><user>запрос<assistant><tool_call>{"name": "web_search", "args": {"query": "поисковый запрос"}}</tool_call><tool_result>краткая выжимка фактов из сети</tool_result>Финальный точный ответ на основе выжимки.<eos>
+4. Доступные инструменты для <tool_call>:
+- web_search(query) — поиск в интернете
+- read_file(path) — чтение локального файла
+- exec_bash(cmd) — выполнение команды в терминале
+"""
+
+
+def generate_batch(client: genai.Client, domain_id: str, domain_desc: str) -> list[str]:
+    prompt = f"Сгенерируй 5 примеров для домена [{domain_id}]: {domain_desc}"
+    resp = client.models.generate_content(
+        model="gemma-4-27b-it",
+        contents=prompt,
+        config={"system_instruction": SYSTEM_PROMPT, "temperature": 0.85}
+    )
+    valid_lines = []
+    for line in resp.text.strip().splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+            txt = obj.get("text", "")
+            if "<bos><user>" in txt and "<assistant>" in txt and "<eos>" in txt:
+                obj["domain"] = domain_id
+                valid_lines.append(json.dumps(obj, ensure_ascii=False))
+        except json.JSONDecodeError:
+            continue
+    return valid_lines
+
+
+def main():
+    api_key = os.environ["GEMINI_API_KEY"]
+    hf_token = os.environ["HF_TOKEN"]
+    repo_id = os.environ["HF_DATASET_REPO"]
+
+    client = genai.Client(api_key=api_key)
+    hf_api = HfApi(token=hf_token)
+
+    buffer = []
+    # За один запуск Actions (раз в 30 мин) делаем 25 батчей (~125 примеров)
+    for step in range(25):
+        domain_id, domain_desc = random.choice(EXPERT_DOMAINS)
+        try:
+            lines = generate_batch(client, domain_id, domain_desc)
+            buffer.extend(lines)
+            print(f"[{step+1}/25] {domain_id}: +{len(lines)} примеров")
+        except Exception as e:
+            print(f"[{step+1}/25] Ошибка API: {e}")
+            time.sleep(10)
+        time.sleep(4)
+
+    if not buffer:
+        print("Не удалось сгенерировать примеры за этот прогон.")
+        return
+
+    ts = int(time.time())
+    chunk_name = f"data/chunk_{ts}.jsonl"
+    local_file = f"chunk_{ts}.jsonl"
+    with open(local_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(buffer) + "\n")
+
+    hf_api.upload_file(
+        path_or_fileobj=local_file,
+        path_in_repo=chunk_name,
+        repo_id=repo_id,
+        repo_type="dataset",
+        commit_message=f"Add {len(buffer)} distilled samples via Gemma 4"
+    )
+    print(f"Успешно залито {len(buffer)} примеров в {repo_id}/{chunk_name}")
+
+
+if __name__ == "__main__":
+    main()
