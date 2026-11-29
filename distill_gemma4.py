@@ -61,9 +61,15 @@ def generate_batch(client: genai.Client, domain_id: str, domain_desc: str) -> li
     resp = client.models.generate_content(
         model="gemma-4-31b-it",
         contents=prompt,
-        config={"system_instruction": SYSTEM_PROMPT, "temperature": 0.85}
+        config={
+            "system_instruction": SYSTEM_PROMPT,
+            "temperature": 0.85,
+            "thinking_config": {"thinking_level": "minimal"}
+        }
     )
     valid_lines = []
+    if not resp.text:
+        return valid_lines
     for line in resp.text.strip().splitlines():
         line = line.strip()
         if not line.startswith("{"):
@@ -88,17 +94,17 @@ def main():
     hf_api = HfApi(token=hf_token)
 
     buffer = []
-    # За один запуск Actions (раз в 30 мин) делаем 25 батчей (~125 примеров)
-    for step in range(25):
+    # 15 батчей = ~75 примеров за 1.5–2 минуты работы
+    for step in range(15):
         domain_id, domain_desc = random.choice(EXPERT_DOMAINS)
         try:
             lines = generate_batch(client, domain_id, domain_desc)
             buffer.extend(lines)
-            print(f"[{step+1}/25] {domain_id}: +{len(lines)} примеров")
+            print(f"[{step+1}/15] {domain_id}: +{len(lines)} примеров (всего в буфере: {len(buffer)})")
         except Exception as e:
-            print(f"[{step+1}/25] Ошибка API: {e}")
-            time.sleep(10)
-        time.sleep(4)
+            print(f"[{step+1}/15] Ошибка API: {e}")
+            time.sleep(5)
+        time.sleep(2)
 
     if not buffer:
         print("Не удалось сгенерировать примеры за этот прогон.")
