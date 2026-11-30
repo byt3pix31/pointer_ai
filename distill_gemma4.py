@@ -52,22 +52,42 @@ SYSTEM_PROMPT = """Ты — учитель для сверхкомпактной
 5. Доступные инструменты: web_search(query), read_file(path), exec_bash(cmd).
 """
 
+    FALLBACK_MODELS = [
+    "gemma-4-31b-it",
+    "gemma-4-26b-a4b-it",
+    "gemma-3-27b-it",
+    "gemini-2.5-flash"
+]
+
 
 def generate_batch(client: genai.Client, domain_id: str, domain_desc: str, lang: str) -> list[str]:
     lang_label = "РУССКОМ языке (ru)" if lang == "ru" else "АНГЛИЙСКОМ языке (en)"
     prompt = f"Язык генерации: {lang_label}. Домен [{domain_id}]: {domain_desc}"
-    resp = client.models.generate_content(
-        model="gemma-4-31b-it",
-        contents=prompt,
-        config={
-            "system_instruction": SYSTEM_PROMPT,
-            "temperature": 0.9,
-            "response_mime_type": "application/json",
-            "thinking_config": {"thinking_level": "minimal"}
-        }
-    )
+
+    resp = None
+    for model_id in FALLBACK_MODELS:
+        try:
+            cfg = {
+                "system_instruction": SYSTEM_PROMPT,
+                "temperature": 0.9,
+                "response_mime_type": "application/json",
+            }
+            if "gemma-4" in model_id or "gemini-2.5" in model_id:
+                cfg["thinking_config"] = {"thinking_level": "minimal"}
+
+            resp = client.models.generate_content(
+                model=model_id,
+                contents=prompt,
+                config=cfg
+            )
+            if resp and resp.text:
+                break
+        except Exception as e:
+            print(f"  -> {model_id} занята, переключаюсь ({str(e)[:45]}...)")
+            time.sleep(1)
+
     valid_lines = []
-    if not resp.text:
+    if not resp or not resp.text:
         return valid_lines
     try:
         items = json.loads(resp.text)
@@ -83,6 +103,7 @@ def generate_batch(client: genai.Client, domain_id: str, domain_desc: str, lang:
     except Exception:
         pass
     return valid_lines
+    
 
 
 def main():
