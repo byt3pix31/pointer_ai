@@ -2,7 +2,7 @@ name: Gemma 4 Continuous Distillation
 
 on:
   schedule:
-    - cron: '*/30 * * * *' # Автозапуск каждые 30 минут (48 раз в сутки = ~6000 примеров/день)
+    - cron: '*/15 * * * *' # Автозапуск каждые 30 минут (48 раз в сутки = ~6000 примеров/день)
   workflow_dispatch:       # Кнопка ручного запуска в интерфейсе GitHub
 
 permissions:
