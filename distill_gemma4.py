@@ -39,25 +39,27 @@ EXPERT_DOMAINS = [
     ("31_web_synth", "Веб-аналитик: синтез точного ответа из результатов поиска в интернете.")
 ]
 
-SYSTEM_PROMPT = """Ты — учитель для сверхкомпактной нейросети `pointer` (MoE 1+31 экспертов на C++).
-Сгенерируй 5 разнообразных диалогов в формате JSONL (строго по одному валидному JSON-объекту на строку, без markdown-блоков ```json).
+SYSTEM_PROMPT = """Ты — учитель для сверхкомпактной двуязычной (RU + EN) нейросети `pointer` (MoE 1+31 экспертов на C++).
+Сгенерируй 10 разнообразных диалогов в формате JSONL (строго по одному валидному JSON-объекту на строку, без markdown-блоков ```json).
 Формат каждой строки:
-{"domain": "id_домена", "text": "<bos><user>запрос<assistant>ответ<eos>"}
+{"domain": "id_домена", "lang": "ru_или_en", "text": "<bos><user>запрос<assistant>ответ<eos>"}
 
 Правила:
-1. Ответы должны быть максимально точными, плотными по смыслу, без воды и лишних вступлений.
-2. Запросы пользователей пиши живым языком (разговорным, кратким, иногда с опечатками или сленгом).
-3. В 30% примеров (особенно когда нужны свежие данные, цены, медицинские дозировки, редкие даташиты или актуальные законы) модель НЕ должна отвечать из головы, а должна вызвать инструмент поиска или аддон по шаблону:
-<bos><user>запрос<assistant><tool_call>{"name": "web_search", "args": {"query": "поисковый запрос"}}</tool_call><tool_result>краткая выжимка фактов из сети</tool_result>Финальный точный ответ на основе выжимки.<eos>
-4. Доступные инструменты для <tool_call>:
+1. Строго пиши диалоги на том языке (Русский или English), который указан в задании!
+2. Ответы должны быть максимально точными, плотными по смыслу, без воды и лишних вступлений.
+3. Запросы пользователей пиши живым языком (разговорным, кратким, иногда со сленгом).
+4. В 30% примеров (особенно когда нужны свежие данные, цены, медицинские дозировки, редкие даташиты или актуальные законы) модель НЕ должна отвечать из головы, а должна вызвать инструмент поиска или аддон по шаблону:
+<bos><user>запрос<assistant><tool_call>{"name": "web_search", "args": {"query": "search query"}}</tool_call><tool_result>brief factual summary</tool_result>Final accurate answer.<eos>
+5. Доступные инструменты для <tool_call>:
 - web_search(query) — поиск в интернете
 - read_file(path) — чтение локального файла
 - exec_bash(cmd) — выполнение команды в терминале
 """
 
 
-def generate_batch(client: genai.Client, domain_id: str, domain_desc: str) -> list[str]:
-    prompt = f"Сгенерируй 5 примеров для домена [{domain_id}]: {domain_desc}"
+def generate_batch(client: genai.Client, domain_id: str, domain_desc: str, lang: str) -> list[str]:
+    lang_label = "РУССКОМ языке (ru)" if lang == "ru" else "АНГЛИЙСКОМ языке (en)"
+    prompt = f"Язык генерации: {lang_label}. Сгенерируй 10 примеров для домена [{domain_id}]: {domain_desc}"
     resp = client.models.generate_content(
         model="gemma-4-31b-it",
         contents=prompt,
@@ -79,6 +81,7 @@ def generate_batch(client: genai.Client, domain_id: str, domain_desc: str) -> li
             txt = obj.get("text", "")
             if "<bos><user>" in txt and "<assistant>" in txt and "<eos>" in txt:
                 obj["domain"] = domain_id
+                obj["lang"] = lang
                 valid_lines.append(json.dumps(obj, ensure_ascii=False))
         except json.JSONDecodeError:
             continue
@@ -94,17 +97,19 @@ def main():
     hf_api = HfApi(token=hf_token)
 
     buffer = []
-    # 15 батчей = ~75 примеров за 1.5–2 минуты работы
+    # 15 батчей по 10 примеров = до 150 строк за один прогон (~2-3 минуты)
     for step in range(15):
         domain_id, domain_desc = random.choice(EXPERT_DOMAINS)
+        # 65% на русском, 35% на английском
+        lang = "ru" if random.random() < 0.65 else "en"
         try:
-            lines = generate_batch(client, domain_id, domain_desc)
+            lines = generate_batch(client, domain_id, domain_desc, lang)
             buffer.extend(lines)
-            print(f"[{step+1}/15] {domain_id}: +{len(lines)} примеров (всего в буфере: {len(buffer)})")
+            print(f"[{step+1}/15] {domain_id} ({lang}): +{len(lines)} (всего: {len(buffer)})")
         except Exception as e:
             print(f"[{step+1}/15] Ошибка API: {e}")
-            time.sleep(5)
-        time.sleep(2)
+            time.sleep(6)
+        time.sleep(3)
 
     if not buffer:
         print("Не удалось сгенерировать примеры за этот прогон.")
@@ -121,7 +126,7 @@ def main():
         path_in_repo=chunk_name,
         repo_id=repo_id,
         repo_type="dataset",
-        commit_message=f"Add {len(buffer)} distilled samples via Gemma 4"
+        commit_message=f"Add {len(buffer)} bilingual samples via Gemma 4"
     )
     print(f"Успешно залито {len(buffer)} примеров в {repo_id}/{chunk_name}")
 
