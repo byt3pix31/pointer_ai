@@ -52,7 +52,7 @@ SYSTEM_PROMPT = """Ты — учитель для сверхкомпактной
 5. Доступные инструменты: web_search(query), read_file(path), exec_bash(cmd).
 """
 
-    FALLBACK_MODELS = [
+FALLBACK_MODELS = [
     "gemma-4-31b-it",
     "gemma-4-26b-a4b-it",
     "gemma-3-27b-it",
@@ -103,7 +103,6 @@ def generate_batch(client: genai.Client, domain_id: str, domain_desc: str, lang:
     except Exception:
         pass
     return valid_lines
-    
 
 
 def main():
@@ -115,7 +114,6 @@ def main():
     hf_api = HfApi(token=hf_token)
 
     buffer = []
-    # 25 батчей по 10 примеров = до 250 валидных строк за прогон (~3-4 минуты)
     for step in range(25):
         domain_id, domain_desc = random.choice(EXPERT_DOMAINS)
         lang = "ru" if random.random() < 0.65 else "en"
