@@ -55,8 +55,9 @@ SYSTEM_PROMPT = """Ты — учитель для сверхкомпактной
 FALLBACK_MODELS = [
     "gemma-4-31b-it",
     "gemma-4-26b-a4b-it",
-    "gemma-3-27b-it",
-    "gemini-2.5-flash"
+    "gemma-4-12b-it",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash"
 ]
 
 
@@ -72,7 +73,7 @@ def generate_batch(client: genai.Client, domain_id: str, domain_desc: str, lang:
                 "temperature": 0.9,
                 "response_mime_type": "application/json",
             }
-            if "gemma-4" in model_id or "gemini-2.5" in model_id:
+            if "31b" in model_id or "gemini-3.8" in model_id:
                 cfg["thinking_config"] = {"thinking_level": "minimal"}
 
             resp = client.models.generate_content(
@@ -83,7 +84,7 @@ def generate_batch(client: genai.Client, domain_id: str, domain_desc: str, lang:
             if resp and resp.text:
                 break
         except Exception as e:
-            print(f"  -> {model_id} занята, переключаюсь ({str(e)[:45]}...)")
+            print(f"  -> {model_id} занята, переключаюсь ({str(e)[:40]}...)")
             time.sleep(1)
 
     valid_lines = []
